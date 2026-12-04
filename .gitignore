@@ -1,6 +1,7 @@
-budget.exe
-budget
+# Built CLI binaries (root only: a bare "budget" would also hide cmd/budget/)
+/budget.exe
+/budget
 *.db
 *.db-shm
 *.db-wal
-dist/
+/dist/
