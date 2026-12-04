@@ -1,0 +1,50 @@
+{{define "content"}}
+<h1>API <span class="muted">{{.APIBase}}</span></h1>
+{{if .Static}}
+<div class="alert ok static-api">
+  <p><strong>This site is a static snapshot.</strong> Every <span class="verb verb-get">GET</span> endpoint below is a file: add <code>.json</code> to the path.</p>
+  <ul>
+    <li><a href="{{.APIBase}}/index.json"><code>{{.APIBase}}/index.json</code></a>: what Budget Engine is, and every endpoint</li>
+    <li><a href="{{.APIBase}}/catalog.json"><code>{{.APIBase}}/catalog.json</code></a>: everything in one file</li>
+    <li><code>{{.APIBase}}/categories/{id}/matrix.json</code> (or <code>matrix.csv</code>), <code>{{.APIBase}}/products/{id}.json</code>, <code>{{.APIBase}}/products/{id}/history.json</code>, …</li>
+    <li><a href="{{.APIBase}}/openapi.json"><code>{{.APIBase}}/openapi.json</code></a>: the full contract</li>
+  </ul>
+  <p class="small">Writes (<code>PUT</code>, <code>DELETE</code>) and <code>POST /quote</code> need the local app (<code>budget serve</code>). The <a href="/calc">Calculator</a> here runs the same quote engine in your browser.</p>
+</div>
+{{else}}
+<p class="lead">JSON over HTTP, no auth (local only). Machine-readable contract:
+  <a href="{{.APIBase}}/openapi.json"><code>{{.APIBase}}/openapi.json</code></a> (OpenAPI 3.1) ·
+  self-describing index: <a href="{{.APIBase}}"><code>GET {{.APIBase}}</code></a></p>
+{{end}}
+
+<section class="card api-about">
+  {{md .Spec.Info.Description}}
+  <h3>Research workflow</h3>
+  <p>{{.Spec.Info.Workflow}}</p>
+  {{if not .Static}}
+  <h3>Try it</h3>
+<pre>curl http://127.0.0.1:8080{{.APIBase}}/categories/cache/matrix
+curl -X POST http://127.0.0.1:8080{{.APIBase}}/quote -H "Content-Type: application/json" \
+  -d '{"category":"cache","usage":{"storage_gb":0.5,"requests":3000000}}'</pre>
+  {{end}}
+</section>
+
+{{range .Tags}}{{if .Ops}}
+<h2 id="tag-{{.Name}}">{{.Name}}</h2>
+<p class="muted">{{.Description}}</p>
+<div class="api-ops">
+{{range .Ops}}
+<details class="api-op{{if or (eq .Method "PUT") (eq .Method "DELETE")}} write-only{{end}}">
+  <summary><span class="verb verb-{{lower .Method}}">{{.Method}}</span> <code>{{.Path}}</code> <span class="muted">{{.Summary}}</span></summary>
+  <div class="api-op-body">
+    {{with .Description}}{{md .}}{{end}}
+    {{with .Params}}<table class="inner"><tr><th>param</th><th>in</th><th></th></tr>
+      {{range .}}<tr><td><code>{{.Name}}</code></td><td>{{.In}}</td><td>{{.Description}}</td></tr>{{end}}
+    </table>{{end}}
+    {{with .Example}}<p class="muted">Example body</p><pre>{{.}}</pre>{{end}}
+  </div>
+</details>
+{{end}}
+</div>
+{{end}}{{end}}
+{{end}}

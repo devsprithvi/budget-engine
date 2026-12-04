@@ -1,0 +1,6 @@
+budget.exe
+budget
+*.db
+*.db-shm
+*.db-wal
+dist/

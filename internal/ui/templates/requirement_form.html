@@ -1,0 +1,53 @@
+{{define "content"}}
+{{if .Pick}}
+<h1>New requirement</h1>
+<p class="muted">Pick the category this workload needs.</p>
+<ul class="plain">{{range .Categories}}<li><a href="/requirements/new?category={{.ID}}">{{.Name}}</a></li>{{end}}</ul>
+{{else}}
+{{$f := .F}}
+<div class="page-head">
+  <div>
+    <p class="crumb"><a href="/manage">Manage</a> / <a href="/category/{{.Category.ID}}">{{.Category.Name}}</a> /</p>
+    <h1>{{if $f.IsNew}}New requirement{{else}}Edit {{$f.Name}}{{end}}</h1>
+    <p class="muted">A usage profile to price against every plan in <strong>{{.Category.Name}}</strong>. Quantities accept 1.5k, 3M, 2B.</p>
+  </div>
+</div>
+
+{{template "errors" .Errors}}
+
+<form method="post" class="editor">
+  <input type="hidden" name="category" value="{{$f.Category}}">
+  <section class="card">
+    <div class="form-grid">
+      <label><span>Id</span>
+        {{if $f.IsNew}}<input name="id" value="{{$f.ID}}" required pattern="[a-z0-9][a-z0-9_\-]*" placeholder="session-cache">
+        {{else}}<input value="{{$f.ID}}" disabled>{{end}}</label>
+      <label class="wide"><span>Name</span><input name="name" value="{{$f.Name}}" required placeholder="Session cache at launch"></label>
+      <label><span>Budget / month (USD)</span><input name="budget" value="{{$f.Budget}}" inputmode="decimal" placeholder="no limit"></label>
+      <label class="full"><span>Description</span><input name="description" value="{{$f.Description}}"></label>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Usage <span class="muted small">leave blank to skip a denominator: it won't be priced or limit-checked (not the same as 0)</span></h2>
+    <div class="fields">
+      {{range $f.Usage}}
+      <label>
+        <span>{{.Denom.Key}}</span>
+        <input name="u_{{.Denom.Key}}" value="{{.Value}}" placeholder="skip" inputmode="decimal" autocomplete="off">
+        <small class="muted">{{.Denom.Unit}} · {{.Denom.Aggregation}}</small>
+      </label>
+      {{end}}
+    </div>
+  </section>
+  <div class="form-actions">
+    <button class="btn">{{if $f.IsNew}}Create requirement{{else}}Save changes{{end}}</button>
+    <a class="btn ghost" href="/manage">Cancel</a>
+  </div>
+</form>
+{{if not $f.IsNew}}
+<form method="post" action="/requirement/{{$f.ID}}/delete" onsubmit="return confirm('Delete requirement {{$f.ID}}? This removes it from its .cue file.')">
+  <button class="btn ghost danger">Delete requirement</button>
+</form>
+{{end}}
+{{end}}
+{{end}}

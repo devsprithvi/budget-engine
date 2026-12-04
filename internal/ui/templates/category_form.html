@@ -1,0 +1,44 @@
+{{define "content"}}
+{{$f := .F}}
+<div class="page-head">
+  <div>
+    <p class="crumb"><a href="/manage">Manage</a> /</p>
+    <h1>{{if $f.IsNew}}New category{{else}}Edit {{$f.Name}}{{end}}</h1>
+    <p class="muted">A category is a problem space. Its denominators are the checklist that every plan in it must answer.</p>
+  </div>
+</div>
+
+{{template "errors" .Errors}}
+
+<form method="post" class="editor">
+  <section class="card">
+    <div class="form-grid">
+      <label><span>Id</span>
+        {{if $f.IsNew}}<input name="id" value="{{$f.ID}}" required pattern="[a-z0-9][a-z0-9_\-]*" placeholder="email">
+        {{else}}<input value="{{$f.ID}}" disabled>{{end}}</label>
+      <label class="wide"><span>Name</span><input name="name" value="{{$f.Name}}" required placeholder="Transactional email"></label>
+      <label class="full"><span>Description</span><input name="description" value="{{$f.Description}}"></label>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Denominators tracked</h2>
+    {{if not $f.IsNew}}<p class="small muted">If you add a denominator, it is filled in automatically as <em>unknown</em> on this category's {{$f.Products}} products, so the catalog stays complete. Its {{$f.Requirements}} requirements simply don't evaluate it until you give a quantity. If you untick one, it is removed from those products and requirements too.</p>{{end}}
+    <div class="checks">
+      {{range $f.Denoms}}
+      <label class="check"><input type="checkbox" name="denom" value="{{.Key}}" {{if .Checked}}checked{{end}}>
+        <span><strong>{{.Key}}</strong> <span class="muted small">{{.Unit}} · {{.Aggregation}}</span><br><span class="small muted">{{.Description}}</span></span></label>
+      {{end}}
+    </div>
+    <p class="small"><a href="/denominators/new">+ New denominator</a> <span class="muted">if the unit you need isn't listed</span></p>
+  </section>
+  <div class="form-actions">
+    <button class="btn">{{if $f.IsNew}}Create category{{else}}Save changes{{end}}</button>
+    <a class="btn ghost" href="/manage">Cancel</a>
+  </div>
+</form>
+{{if not $f.IsNew}}
+<form method="post" action="/category/{{$f.ID}}/delete" onsubmit="return confirm('Delete category {{$f.ID}}?')">
+  <button class="btn ghost danger">Delete category</button> <span class="small muted">only possible once it has no products or requirements</span>
+</form>
+{{end}}
+{{end}}

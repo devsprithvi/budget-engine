@@ -1,0 +1,472 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Budget Engine API",
+    "version": "1.0.0",
+    "description": "Budget Engine is a local pricing catalog for budgeting infrastructure and SaaS before going to production. For each category of problem (cache, feature flags, email, ...) it stores every product and plan with **every pricing denominator**, so prices are pulled from one place and budgets are built with your own formulas instead of searching vendor sites each time.\n\nIt is a **store and a filter, not a decision maker**. Reads give you clean, structured pricing. The optional `POST /quote` ranks plans against a usage profile to narrow the field. The final choice is always yours.\n\n## Concepts\n\n- **Denominator**: a unit something is charged or capped on, such as `storage_gb`, `requests`, `mau` or `seats`. Each has a `unit` and an `aggregation`: `monthly_total` is summed over a month, `peak` is the highest level at any moment, `average` is the level held on average over the month.\n- **Category**: a problem space plus the list of denominators that every plan in it must answer. That list is a checklist, and nothing may be left out.\n- **Product**: a vendor offering in one category, with vendor, `hosting` (`managed` | `cloud_provider` | `self_hosted` | `open_source`), `pricing_url`, `last_verified` date and research `status` (`draft` | `verified` | `stale`).\n- **Offering (plan)**: a base monthly fee, an optional minimum spend, and **one price term per denominator** of its category.\n- **Price term modes**: `metered` means pay `rate_usd` per `per` units beyond `free`, or graduated `tiers`, with an optional hard `limit`. `cap` means included up to `limit`, and going beyond it means the plan does not fit. `unlimited` means included with no limit. `unsupported` means the plan cannot provide it. `unknown` means not researched yet.\n- **Requirement**: a saved usage profile: quantities for some or all of a category's denominators, plus an optional monthly budget.\n- **Not evaluated**: a denominator with no quantity given is skipped. It is neither priced nor limit-checked. That is different from 0, which means \"we need none\".\n\n## Cost formula (per plan)\n\n- metered line = max(0, usage - free) / per * rate_usd. With tiers, each tier prices its share of the billable units (after `free`) at its own rate.\n- cap line = $0, but the plan does not fit if usage > limit.\n- total = max(min_monthly_usd, base_monthly_usd + sum of metered lines + sum of dependency estimates).\n\n## Source of truth and writes\n\nPrices live in CUE files (`schema/`, `catalog/`, `requirements/`), which can be versioned in git. Every write through this API, or through the web forms, goes through the same steps:\n\n1. It edits only that entity's block in its file.\n2. It re-validates the whole catalog with CUE plus cross-checks.\n3. It **restores the files** if validation fails and returns HTTP 422 with the reasons.\n4. It re-syncs the SQLite database that reads are served from.\n\nThere is no authentication. The server is meant to run locally and binds to 127.0.0.1 by default.",
+    "x-research-workflow": "To record a new product: GET /categories/{id} to see the denominators every plan must answer, then PUT /products/{id} with one price term per denominator per plan (use mode \"unknown\" for anything not found on the pricing page), status \"draft\", and last_verified set to the date you read the pricing page."
+  },
+  "servers": [{ "url": "/api/v1" }],
+  "tags": [
+    { "name": "about", "description": "What this API is and what the data means." },
+    { "name": "catalog", "description": "Read everything at once, or a category as a flat table for your own formulas." },
+    { "name": "products", "description": "Products and their plans with every price term. Writes edit the CUE source." },
+    { "name": "categories", "description": "Problem spaces and the denominators every plan in them must answer." },
+    { "name": "denominators", "description": "The registry of units things can be charged or capped on." },
+    { "name": "requirements", "description": "Saved usage profiles (quantities may be partial)." },
+    { "name": "quote", "description": "Optional filter: price a usage profile against every plan in a category." }
+  ],
+  "paths": {
+    "/": {
+      "get": {
+        "tags": ["about"], "operationId": "index",
+        "summary": "What Budget Engine is, its concepts, and every endpoint",
+        "description": "Self-describing entry point. Read this first.",
+        "responses": { "200": { "description": "About this API", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Index" } } } } }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "tags": ["about"], "operationId": "openapi",
+        "summary": "This OpenAPI document",
+        "responses": { "200": { "description": "OpenAPI 3.1 document", "content": { "application/json": {} } } }
+      }
+    },
+    "/catalog": {
+      "get": {
+        "tags": ["catalog"], "operationId": "getCatalog",
+        "summary": "Everything in one call: denominators, categories, products, requirements",
+        "description": "The full catalog as stored. Use this to pull all pricing and build your own budget tables.",
+        "responses": { "200": { "description": "Full catalog", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Catalog" } } } } }
+      }
+    },
+    "/categories/{id}/matrix": {
+      "get": {
+        "tags": ["catalog"], "operationId": "getMatrix",
+        "summary": "Every plan × every denominator of a category, as flat rows",
+        "description": "One row per plan, with structured price terms per denominator plus a human summary. Use this for comparison tables and your own formulas. `?format=csv` returns the same as CSV (summaries only).",
+        "parameters": [
+          { "$ref": "#/components/parameters/CategoryId" },
+          { "name": "format", "in": "query", "schema": { "type": "string", "enum": ["json", "csv"] }, "description": "json (default) or csv" }
+        ],
+        "responses": {
+          "200": { "description": "Matrix", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Matrix" } }, "text/csv": {} } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/products": {
+      "get": {
+        "tags": ["products"], "operationId": "listProducts",
+        "summary": "List products, optionally filtered",
+        "parameters": [
+          { "name": "category", "in": "query", "schema": { "type": "string" }, "description": "Category id" },
+          { "name": "hosting", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated: managed, cloud_provider, self_hosted, open_source" },
+          { "name": "status", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated: draft, verified, stale" }
+        ],
+        "responses": { "200": { "description": "Products", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Product" } } } } } }
+      }
+    },
+    "/products/{id}": {
+      "get": {
+        "tags": ["products"], "operationId": "getProduct", "summary": "One product with all plans and price terms",
+        "parameters": [{ "$ref": "#/components/parameters/ProductId" }],
+        "responses": { "200": { "description": "Product", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Product" } } } }, "404": { "$ref": "#/components/responses/NotFound" } }
+      },
+      "put": {
+        "tags": ["products"], "operationId": "putProduct",
+        "summary": "Create or replace a product (writes its CUE file)",
+        "description": "The id comes from the path. Every plan must give a price term for **every** denominator of the product's category. Use `{\"mode\": \"unknown\"}` for anything not researched. Returns 201 when created, 200 when replaced, and 422 with CUE's reasons when the catalog would become invalid (nothing is written in that case).",
+        "parameters": [{ "$ref": "#/components/parameters/ProductId" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Product" } } } },
+        "responses": {
+          "200": { "description": "Replaced", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Product" } } } },
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Product" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "422": { "$ref": "#/components/responses/Invalid" }
+        }
+      },
+      "delete": {
+        "tags": ["products"], "operationId": "deleteProduct", "summary": "Delete a product (removes it from its CUE file; price history stays)",
+        "parameters": [{ "$ref": "#/components/parameters/ProductId" }],
+        "responses": { "204": { "description": "Deleted" }, "404": { "$ref": "#/components/responses/NotFound" } }
+      }
+    },
+    "/products/{id}/history": {
+      "get": {
+        "tags": ["products"], "operationId": "getProductHistory",
+        "summary": "Every recorded version of each plan's terms, oldest first",
+        "description": "A new snapshot is stored whenever a plan's terms change during a sync.",
+        "parameters": [{ "$ref": "#/components/parameters/ProductId" }],
+        "responses": { "200": { "description": "Snapshots", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Snapshot" } } } } }, "404": { "$ref": "#/components/responses/NotFound" } }
+      }
+    },
+    "/categories": {
+      "get": {
+        "tags": ["categories"], "operationId": "listCategories", "summary": "List categories",
+        "responses": { "200": { "description": "Categories", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/CategoryDetail" } } } } } }
+      }
+    },
+    "/categories/{id}": {
+      "get": {
+        "tags": ["categories"], "operationId": "getCategory",
+        "summary": "A category with its denominators resolved, and its product / requirement ids",
+        "parameters": [{ "$ref": "#/components/parameters/CategoryId" }],
+        "responses": { "200": { "description": "Category", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryDetail" } } } }, "404": { "$ref": "#/components/responses/NotFound" } }
+      },
+      "put": {
+        "tags": ["categories"], "operationId": "putCategory",
+        "summary": "Create or replace a category",
+        "description": "Changing `denominators` updates the category's existing plans in the same atomic save. Added denominators become `unknown` on every plan. Removed ones are stripped from plans and requirements.",
+        "parameters": [{ "$ref": "#/components/parameters/CategoryId" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Category" } } } },
+        "responses": {
+          "200": { "description": "Replaced", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryDetail" } } } },
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryDetail" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "422": { "$ref": "#/components/responses/Invalid" }
+        }
+      },
+      "delete": {
+        "tags": ["categories"], "operationId": "deleteCategory", "summary": "Delete a category (only when it has no products or requirements)",
+        "parameters": [{ "$ref": "#/components/parameters/CategoryId" }],
+        "responses": { "204": { "description": "Deleted" }, "404": { "$ref": "#/components/responses/NotFound" }, "409": { "$ref": "#/components/responses/Conflict" } }
+      }
+    },
+    "/denominators": {
+      "get": {
+        "tags": ["denominators"], "operationId": "listDenominators", "summary": "List all denominators",
+        "responses": { "200": { "description": "Denominators", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Denominator" } } } } } }
+      }
+    },
+    "/denominators/{key}": {
+      "get": {
+        "tags": ["denominators"], "operationId": "getDenominator", "summary": "One denominator",
+        "parameters": [{ "$ref": "#/components/parameters/DenominatorKey" }],
+        "responses": { "200": { "description": "Denominator", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Denominator" } } } }, "404": { "$ref": "#/components/responses/NotFound" } }
+      },
+      "put": {
+        "tags": ["denominators"], "operationId": "putDenominator", "summary": "Create or replace a denominator",
+        "parameters": [{ "$ref": "#/components/parameters/DenominatorKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Denominator" } } } },
+        "responses": {
+          "200": { "description": "Replaced", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Denominator" } } } },
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Denominator" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "422": { "$ref": "#/components/responses/Invalid" }
+        }
+      },
+      "delete": {
+        "tags": ["denominators"], "operationId": "deleteDenominator", "summary": "Delete a denominator (only when nothing uses it)",
+        "parameters": [{ "$ref": "#/components/parameters/DenominatorKey" }],
+        "responses": { "204": { "description": "Deleted" }, "404": { "$ref": "#/components/responses/NotFound" }, "409": { "$ref": "#/components/responses/Conflict" } }
+      }
+    },
+    "/requirements": {
+      "get": {
+        "tags": ["requirements"], "operationId": "listRequirements", "summary": "List requirements",
+        "parameters": [{ "name": "category", "in": "query", "schema": { "type": "string" }, "description": "Category id" }],
+        "responses": { "200": { "description": "Requirements", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Requirement" } } } } } }
+      }
+    },
+    "/requirements/{id}": {
+      "get": {
+        "tags": ["requirements"], "operationId": "getRequirement", "summary": "One requirement",
+        "parameters": [{ "$ref": "#/components/parameters/RequirementId" }],
+        "responses": { "200": { "description": "Requirement", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Requirement" } } } }, "404": { "$ref": "#/components/responses/NotFound" } }
+      },
+      "put": {
+        "tags": ["requirements"], "operationId": "putRequirement", "summary": "Create or replace a requirement",
+        "description": "`usage` may be partial. Every key must be a denominator of the category, so a typo is rejected instead of being silently ignored.",
+        "parameters": [{ "$ref": "#/components/parameters/RequirementId" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Requirement" } } } },
+        "responses": {
+          "200": { "description": "Replaced", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Requirement" } } } },
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Requirement" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "422": { "$ref": "#/components/responses/Invalid" }
+        }
+      },
+      "delete": {
+        "tags": ["requirements"], "operationId": "deleteRequirement", "summary": "Delete a requirement",
+        "parameters": [{ "$ref": "#/components/parameters/RequirementId" }],
+        "responses": { "204": { "description": "Deleted" }, "404": { "$ref": "#/components/responses/NotFound" } }
+      }
+    },
+    "/quote": {
+      "post": {
+        "tags": ["quote"], "operationId": "quote",
+        "summary": "Price a usage profile against every plan in a category (a filter, not a verdict)",
+        "description": "Give a `category` with `usage`, or a saved `requirement`. `usage` then overrides individual quantities, and `budget_usd` overrides the requirement's budget. **Denominators you leave out are not evaluated**: they are not priced or limit-checked, and each quote lists them in `not_evaluated`. Ranking: plans that fit first, then complete ones (no `unknown` terms among evaluated denominators), then cheapest. `filter` narrows which plans are returned. `multipliers` adds a growth table (cost at N× the usage).",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QuoteRequest" } } } },
+        "responses": {
+          "200": { "description": "Ranked quotes", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QuoteResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "ProductId": { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" }, "description": "Product id, e.g. upstash-redis" },
+      "CategoryId": { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" }, "description": "Category id, e.g. cache" },
+      "RequirementId": { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" }, "description": "Requirement id" },
+      "DenominatorKey": { "name": "key", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, "description": "Denominator key, e.g. storage_gb" }
+    },
+    "responses": {
+      "NotFound": { "description": "No such entity", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "BadRequest": { "description": "Malformed JSON, unknown field or bad parameter", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Invalid": { "description": "The catalog would be invalid; nothing was written. `error` holds CUE's reasons.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Conflict": { "description": "Something still depends on this entity", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object", "required": ["error"],
+        "properties": { "error": { "type": "string", "description": "What went wrong, including CUE validation messages with file positions" } }
+      },
+      "Denominator": {
+        "type": "object", "required": ["unit", "aggregation"],
+        "description": "A unit something can be charged or capped on.",
+        "properties": {
+          "key": { "type": "string", "readOnly": true, "description": "Registry key (from the path on writes)" },
+          "unit": { "type": "string", "description": "Shown next to quantities: GB, requests, ops/s, seats" },
+          "aggregation": { "type": "string", "enum": ["monthly_total", "peak", "average"], "description": "monthly_total: summed over a month. peak: highest level at any moment. average: level held on average over the month." },
+          "description": { "type": "string" }
+        }
+      },
+      "Category": {
+        "type": "object", "required": ["name", "denominators"],
+        "properties": {
+          "id": { "type": "string", "readOnly": true },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "denominators": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Denominator keys every plan in this category must answer, in display order" }
+        }
+      },
+      "CategoryDetail": {
+        "allOf": [
+          { "$ref": "#/components/schemas/Category" },
+          {
+            "type": "object",
+            "properties": {
+              "denominators_detail": { "type": "array", "items": { "$ref": "#/components/schemas/Denominator" } },
+              "products": { "type": "array", "items": { "type": "string" }, "description": "Product ids in this category" },
+              "requirements": { "type": "array", "items": { "type": "string" }, "description": "Requirement ids in this category" },
+              "coverage": { "type": "object", "properties": { "cells": { "type": "integer" }, "unknown": { "type": "integer" } }, "description": "Plan × denominator cells, and how many are still unknown" },
+              "change_summary": { "type": "string", "description": "PUT only: what the save changed in existing products and requirements" }
+            }
+          }
+        ]
+      },
+      "Tier": {
+        "type": "object", "required": ["rate_usd"],
+        "properties": {
+          "up_to": { "type": "number", "description": "Upper bound in billable units (after `free`). Omit on the last tier." },
+          "rate_usd": { "type": "number", "description": "USD per `per` units within this tier" }
+        }
+      },
+      "Price": {
+        "type": "object", "required": ["mode"],
+        "description": "How one plan treats one denominator. Which fields apply depends on mode:\n- metered: rate_usd or tiers (exactly one), optional free, per (default 1), limit\n- cap: limit (required), on_exceed\n- unlimited / unsupported / unknown: no other fields\nAny mode may carry a note.",
+        "properties": {
+          "mode": { "type": "string", "enum": ["metered", "cap", "unlimited", "unsupported", "unknown"] },
+          "free": { "type": "number", "minimum": 0, "description": "metered: units included before billing starts (default 0)" },
+          "per": { "type": "number", "exclusiveMinimum": 0, "description": "metered: the rate applies per this many units (default 1), e.g. 100000 for \"$0.20 per 100k requests\"" },
+          "rate_usd": { "type": "number", "minimum": 0, "description": "metered (flat): USD per `per` units beyond `free`" },
+          "tiers": { "type": "array", "items": { "$ref": "#/components/schemas/Tier" }, "description": "metered (graduated): ascending tiers; the last omits up_to" },
+          "limit": { "type": "number", "description": "cap: included maximum. metered: optional hard ceiling." },
+          "on_exceed": { "type": "string", "enum": ["blocked", "throttled", "upgrade"], "description": "cap: what happens beyond the limit (default blocked)" },
+          "note": { "type": "string" }
+        }
+      },
+      "Offering": {
+        "type": "object", "required": ["base_monthly_usd", "denominators"],
+        "description": "A plan. `denominators` must have one entry per denominator of the category.",
+        "properties": {
+          "id": { "type": "string", "readOnly": true, "description": "Taken from the key in the product's offerings map" },
+          "name": { "type": "string" },
+          "base_monthly_usd": { "type": "number", "minimum": 0 },
+          "min_monthly_usd": { "type": "number", "minimum": 0, "description": "Minimum spend / commit floor" },
+          "billing": { "type": "string", "enum": ["monthly", "annual", "usage"] },
+          "notes": { "type": "string" },
+          "features": { "type": "array", "items": { "type": "string" } },
+          "denominators": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Price" } }
+        }
+      },
+      "Dependency": {
+        "type": "object", "required": ["product", "reason"],
+        "description": "Something this product needs to run, e.g. a VM for a self-hosted tool. est_monthly_usd is added to every quote of the product.",
+        "properties": {
+          "product": { "type": "string" },
+          "offering": { "type": "string" },
+          "reason": { "type": "string" },
+          "est_monthly_usd": { "type": "number", "minimum": 0 }
+        }
+      },
+      "Product": {
+        "type": "object", "required": ["name", "category", "hosting", "pricing_url", "last_verified", "offerings"],
+        "properties": {
+          "id": { "type": "string", "readOnly": true },
+          "name": { "type": "string" },
+          "vendor": { "type": "string", "description": "Defaults to name" },
+          "category": { "type": "string" },
+          "hosting": { "type": "string", "enum": ["managed", "cloud_provider", "self_hosted", "open_source"] },
+          "pricing_url": { "type": "string" },
+          "last_verified": { "type": "string", "format": "date", "description": "Date the pricing page was last read (YYYY-MM-DD)" },
+          "status": { "type": "string", "enum": ["draft", "verified", "stale"], "description": "Research status (default draft)" },
+          "notes": { "type": "string" },
+          "offerings": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Offering" }, "description": "Plans keyed by plan id" },
+          "dependencies": { "type": "array", "items": { "$ref": "#/components/schemas/Dependency" } }
+        },
+        "example": {
+          "name": "Example KV", "vendor": "Example", "category": "cache", "hosting": "managed",
+          "pricing_url": "https://example.com/pricing", "last_verified": "2026-12-04", "status": "draft",
+          "offerings": {
+            "payg": {
+              "name": "Pay as you go", "base_monthly_usd": 0, "billing": "usage",
+              "denominators": {
+                "storage_gb": { "mode": "metered", "rate_usd": 0.25 },
+                "requests": { "mode": "metered", "rate_usd": 0.2, "per": 100000 },
+                "bandwidth_gb": { "mode": "metered", "free": 200, "rate_usd": 0.03 },
+                "ops_per_sec": { "mode": "cap", "limit": 10000 },
+                "connections": { "mode": "unknown" }
+              }
+            }
+          },
+          "dependencies": []
+        }
+      },
+      "Requirement": {
+        "type": "object", "required": ["name", "category", "usage"],
+        "properties": {
+          "id": { "type": "string", "readOnly": true },
+          "name": { "type": "string" },
+          "category": { "type": "string" },
+          "description": { "type": "string" },
+          "usage": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0 }, "description": "Quantity per denominator key. Leave a key out to not evaluate it." },
+          "max_monthly_usd": { "type": "number", "exclusiveMinimum": 0 }
+        }
+      },
+      "Snapshot": {
+        "type": "object",
+        "properties": {
+          "offering_id": { "type": "string" },
+          "hash": { "type": "string" },
+          "last_verified": { "type": "string" },
+          "first_seen": { "type": "string", "format": "date-time" },
+          "last_seen": { "type": "string", "format": "date-time" },
+          "offering": { "$ref": "#/components/schemas/Offering" }
+        }
+      },
+      "MatrixRow": {
+        "type": "object",
+        "properties": {
+          "product_id": { "type": "string" }, "product_name": { "type": "string" }, "vendor": { "type": "string" },
+          "hosting": { "type": "string" }, "research_status": { "type": "string" }, "last_verified": { "type": "string" },
+          "pricing_url": { "type": "string" },
+          "offering_id": { "type": "string" }, "offering_name": { "type": "string" },
+          "base_monthly_usd": { "type": "number" }, "min_monthly_usd": { "type": "number" }, "billing": { "type": "string" },
+          "prices": { "type": "object", "additionalProperties": { "allOf": [{ "$ref": "#/components/schemas/Price" }, { "type": "object", "properties": { "summary": { "type": "string", "description": "Human-readable terms, e.g. \"$0.20 / 100k requests\"" } } }] } }
+        }
+      },
+      "Matrix": {
+        "type": "object",
+        "properties": {
+          "category": { "$ref": "#/components/schemas/Category" },
+          "denominators": { "type": "array", "items": { "$ref": "#/components/schemas/Denominator" } },
+          "rows": { "type": "array", "items": { "$ref": "#/components/schemas/MatrixRow" } }
+        }
+      },
+      "Catalog": {
+        "type": "object",
+        "properties": {
+          "denominators": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Denominator" } },
+          "categories": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Category" } },
+          "products": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Product" } },
+          "requirements": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Requirement" } },
+          "last_sync": { "type": "object" }
+        }
+      },
+      "QuoteRequest": {
+        "type": "object",
+        "description": "Give category + usage, or requirement (optionally overriding usage / budget).",
+        "properties": {
+          "category": { "type": "string" },
+          "requirement": { "type": "string", "description": "Saved requirement id to start from" },
+          "usage": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0 }, "description": "Quantity per denominator. Keys left out are not evaluated. Unknown keys are rejected." },
+          "budget_usd": { "type": "number", "exclusiveMinimum": 0 },
+          "filter": {
+            "type": "object",
+            "properties": {
+              "hosting": { "type": "array", "items": { "type": "string" } },
+              "research_status": { "type": "array", "items": { "type": "string" } },
+              "products": { "type": "array", "items": { "type": "string" }, "description": "Only these product ids" },
+              "feasible_only": { "type": "boolean", "description": "Drop plans that do not fit" }
+            }
+          },
+          "multipliers": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 }, "description": "Also price at these multiples of usage, e.g. [1, 2, 5, 10]" }
+        },
+        "example": { "category": "cache", "usage": { "storage_gb": 0.5, "requests": 3000000 }, "budget_usd": 25, "filter": { "hosting": ["managed"] }, "multipliers": [1, 5, 10] }
+      },
+      "Line": {
+        "type": "object",
+        "properties": {
+          "denominator": { "type": "string" }, "unit": { "type": "string" }, "mode": { "type": "string" },
+          "usage": { "type": "number" }, "cost_usd": { "type": "number" },
+          "utilization": { "type": "number", "description": "usage / limit when the term has a limit (omitted when 0, or when the limit is 0)" },
+          "has_limit": { "type": "boolean" },
+          "status": { "type": "string", "enum": ["ok", "over_cap", "unsupported", "unknown", "not_evaluated"] },
+          "detail": { "type": "string", "description": "The arithmetic, e.g. \"3M requests × $0.20/100k = $6.00\"" }
+        }
+      },
+      "Quote": {
+        "type": "object",
+        "properties": {
+          "product_id": { "type": "string" }, "product_name": { "type": "string" }, "vendor": { "type": "string" },
+          "hosting": { "type": "string" }, "research_status": { "type": "string" },
+          "offering_id": { "type": "string" }, "offering_name": { "type": "string" },
+          "base_usd": { "type": "number" }, "variable_usd": { "type": "number" }, "dependencies_usd": { "type": "number" },
+          "min_spend_applied": { "type": "boolean" }, "total_usd": { "type": "number" },
+          "feasible": { "type": "boolean", "description": "Every evaluated limit fits and nothing evaluated is unsupported" },
+          "complete": { "type": "boolean", "description": "No unknown terms among evaluated denominators, and every dependency is costed" },
+          "over_budget": { "type": "boolean" },
+          "not_evaluated": { "type": "array", "items": { "type": "string" } },
+          "lines": { "type": "array", "items": { "$ref": "#/components/schemas/Line" } },
+          "issues": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "QuoteResponse": {
+        "type": "object",
+        "properties": {
+          "category": { "type": "string" },
+          "requirement": { "type": "string" },
+          "usage": { "type": "object", "additionalProperties": { "type": "number" } },
+          "not_evaluated": { "type": "array", "items": { "type": "string" }, "description": "Category denominators with no quantity given" },
+          "budget_usd": { "type": "number" },
+          "ranking": { "type": "string" },
+          "quotes": { "type": "array", "items": { "$ref": "#/components/schemas/Quote" } },
+          "scale": {
+            "type": "object",
+            "properties": {
+              "multipliers": { "type": "array", "items": { "type": "number" } },
+              "rows": { "type": "array", "items": { "type": "object", "properties": { "product_id": { "type": "string" }, "product_name": { "type": "string" }, "offering_id": { "type": "string" }, "offering_name": { "type": "string" }, "cells": { "type": "array", "items": { "type": "object", "properties": { "total_usd": { "type": "number" }, "feasible": { "type": "boolean" }, "complete": { "type": "boolean" } } } } } } }
+            }
+          }
+        }
+      },
+      "Index": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" }, "version": { "type": "string" },
+          "about": { "type": "string", "description": "Markdown: what Budget Engine is, concepts, formula, write semantics" },
+          "research_workflow": { "type": "string" },
+          "counts": { "type": "object" },
+          "last_sync": { "type": "object" },
+          "openapi": { "type": "string" }, "docs": { "type": "string" },
+          "endpoints": { "type": "array", "items": { "type": "object", "properties": { "method": { "type": "string" }, "path": { "type": "string" }, "summary": { "type": "string" } } } }
+        }
+      }
+    }
+  }
+}

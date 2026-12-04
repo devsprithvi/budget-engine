@@ -1,0 +1,121 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>Calculator</h1>
+    <p class="muted">A filter, not a verdict. Enter the quantities you know and every plan is priced against them. <strong>Leave a field blank to skip it</strong>: a blank isn't treated as 0, so it is neither priced nor limit-checked. Use 0 to say "we need none". Quantities accept 1.5k, 3M, 2B.</p>
+  </div>
+</div>
+
+<div class="tabs">
+  {{$cur := .Category.ID}}
+  {{range .Categories}}<a class="{{if eq .ID $cur}}on{{end}}" href="/calc?category={{.ID}}">{{.Name}}</a>{{end}}
+</div>
+
+{{if not .Category.ID}}
+  <p class="muted">Pick a category above.</p>
+{{else}}
+
+<form class="calc" method="get" action="/calc">
+  <input type="hidden" name="category" value="{{.Category.ID}}">
+  {{if .Requirements}}
+  <div class="presets small">Presets:
+    {{range .Requirements}}<a class="tag" href="/calc?req={{.ID}}">{{.Name}}</a> {{end}}
+  </div>
+  {{end}}
+  <div class="fields">
+    {{range .Inputs}}
+    <label>
+      <span>{{.Denom.Key}}</span>
+      <input name="u_{{.Denom.Key}}" value="{{.Value}}" placeholder="skip" inputmode="decimal" autocomplete="off">
+      <small class="muted">{{.Denom.Unit}} · {{.Denom.Aggregation}}</small>
+    </label>
+    {{end}}
+    <label class="budget">
+      <span>budget / month</span>
+      <input name="budget" value="{{.Budget}}" placeholder="no limit" inputmode="decimal" autocomplete="off">
+      <small class="muted">USD</small>
+    </label>
+  </div>
+  <button class="btn">Calculate</button>
+</form>
+
+{{range .Errors}}<p class="alert err">{{.}}</p>{{end}}
+
+{{with .Best}}
+<div class="best">
+  <div class="small muted">Cheapest plan that fits, fully known{{if $.Budget}}, within budget{{end}}</div>
+  <div class="best-line"><strong>{{.ProductName}} · {{.OfferingName}}</strong> <span class="price-big">{{money .Total}}</span><span class="muted"> / month</span></div>
+</div>
+{{else}}{{if .Quotes}}
+<div class="best none">No plan fits this profile with fully known terms{{if .Budget}} within budget{{end}}. See the table for what breaks.</div>
+{{end}}{{end}}
+
+<h2>Ranked quotes</h2>
+<table class="grid quotes">
+  <thead><tr><th>#</th><th>Product / plan</th><th class="num">Base</th><th class="num">Variable</th><th class="num">Total / mo</th><th>Status</th></tr></thead>
+  {{range $i, $q := .Quotes}}
+  <tbody class="{{if not $q.Feasible}}infeasible{{end}}">
+    <tr>
+      <td>{{inc $i}}</td>
+      <td><a href="/product/{{$q.ProductID}}"><strong>{{$q.ProductName}}</strong></a> · {{$q.OfferingName}}
+        <div class="small muted">{{$q.Hosting}} · <span class="tag {{$q.Status}}">{{$q.Status}}</span></div></td>
+      <td class="num">{{money $q.Base}}</td>
+      <td class="num">{{money $q.Variable}}{{if $q.Dependencies}}<div class="small muted">+{{money $q.Dependencies}} deps</div>{{end}}</td>
+      <td class="num"><strong>{{money $q.Total}}</strong>{{if $q.MinApplied}}<div class="small muted">min spend</div>{{end}}</td>
+      <td>
+        {{if $q.Feasible}}<span class="tag ok">fits</span>{{else}}<span class="tag error">does not fit</span>{{end}}
+        {{if not $q.Complete}}<span class="tag warn">incomplete</span>{{end}}
+        {{if $q.OverBudget}}<span class="tag error">over budget</span>{{end}}
+        {{with $q.Skipped}}<div class="small muted">not evaluated: {{join . ", "}}</div>{{end}}
+      </td>
+    </tr>
+    <tr class="detail">
+      <td></td>
+      <td colspan="5">
+        <details>
+          <summary class="small">Breakdown{{range $q.Issues}} · {{.}}{{end}}</summary>
+          <table class="grid compact inner">
+            {{range $q.Lines}}
+            <tr class="s-{{.Status}}">
+              <td><strong>{{.Denominator}}</strong></td>
+              <td class="num">{{if eq .Status "not_evaluated"}}<span class="muted">—</span>{{else}}{{qty .Usage}} <span class="muted small">{{.Unit}}</span>{{end}}</td>
+              <td><span class="cell m-{{.Mode}}">{{.Mode}}</span></td>
+              <td>
+                {{if .HasLimit}}<div class="bar thin {{if eq .Status "over_cap"}}over{{end}}"><span style="width: {{pctw .Utilization}}%"></span></div>{{end}}
+                <span class="small">{{.Detail}}</span>
+              </td>
+              <td class="num">{{money .Cost}}</td>
+            </tr>
+            {{end}}
+          </table>
+        </details>
+      </td>
+    </tr>
+  </tbody>
+  {{end}}
+</table>
+
+<h2>Growth: monthly cost at multiples of this profile</h2>
+<div class="scroll">
+<table class="grid scale">
+  <thead><tr><th>Product / plan</th>{{range .Multipliers}}<th class="num">{{mult .}}</th>{{end}}</tr></thead>
+  <tbody>
+  {{range .Scale}}
+    <tr>
+      <td>{{.ProductName}} · {{.OfferingName}}</td>
+      {{range .Cells}}
+        <td class="num {{if not .Feasible}}breaks{{end}}">{{if .Feasible}}{{money .Total}}{{if not .Complete}}<sup title="some terms unknown">?</sup>{{end}}{{else}}✕ <span class="small">exceeds</span>{{end}}</td>
+      {{end}}
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+
+<h2>Keep this profile</h2>
+<p class="write-only"><a class="btn" href="{{.SaveURL}}">Save as requirement…</a> <span class="muted small">opens the requirement form with these numbers filled in</span></p>
+{{if .Static}}<p class="muted small">To keep it, add this to <code>requirements/</code> in the repository (or save it from the local app).</p>{{end}}
+<details><summary class="small">Show as CUE</summary><pre class="code">{{.CUE}}</pre></details>
+{{end}}
+{{if .Static}}<script src="/static/wasm_exec.js"></script><script src="/static/calc-static.js"></script>{{end}}
+{{end}}

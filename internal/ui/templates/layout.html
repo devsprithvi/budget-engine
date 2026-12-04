@@ -1,0 +1,29 @@
+{{define "layout"}}<!doctype html>
+<html lang="en" data-static="{{if .Static}}1{{end}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Budget Engine</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/forms.js" defer></script>
+</head>
+<body class="{{if .Static}}static{{end}}">
+<header class="top">
+  <a class="brand" href="/"><span class="mark">$</span> Budget Engine</a>
+  <nav>
+    <a href="/">Overview</a>
+    <a href="/calc">Calculator</a>
+    <a class="write-only" href="/manage">Manage</a>
+    <a href="/api">API</a>
+  </nav>
+</header>
+<main>
+{{with .Flash}}<p class="alert ok">{{.}}</p>{{end}}
+{{with .FlashError}}<pre class="alert err">{{.}}</pre>{{end}}
+{{template "content" .}}
+</main>
+{{if .Static}}<footer>Read-only snapshot of the pricing catalog, built from the <code>.cue</code> files in the repository on {{.Generated}}. To change prices, edit those files (or use the local app) and push; the site rebuilds itself. The calculator runs in your browser.</footer>{{else}}<footer>Every form writes to the <code>.cue</code> files under <code>catalog/</code> and <code>requirements/</code>. Each save is checked by CUE and the files are restored if it fails. Then the database is re-synced.</footer>{{end}}
+</body>
+</html>{{end}}
+
+{{define "errors"}}{{if .}}<div class="alert err"><strong>Not saved.</strong><ul>{{range .}}<li><pre class="inline">{{.}}</pre></li>{{end}}</ul></div>{{end}}{{end}}

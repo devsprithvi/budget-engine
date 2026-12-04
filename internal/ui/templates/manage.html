@@ -1,0 +1,78 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>Manage catalog</h1>
+    <p class="muted">Add and edit everything here. Each save updates the matching <code>.cue</code> file and re-syncs the database.</p>
+  </div>
+  <div class="actions">
+    <a class="btn ghost" href="/denominators/new">+ Denominator</a>
+    <a class="btn ghost" href="/categories/new">+ Category</a>
+    <a class="btn ghost" href="/requirements/new">+ Requirement</a>
+    <a class="btn" href="/products/new">+ Product</a>
+  </div>
+</div>
+
+<h2>Categories and products</h2>
+{{range .Cats}}
+<section class="card">
+  <div class="card-head">
+    <h2><a href="/category/{{.Category.ID}}">{{.Category.Name}}</a> <code class="small">{{.Category.ID}}</code></h2>
+    <div class="actions">
+      <a class="btn ghost small" href="/category/{{.Category.ID}}/edit">Edit category</a>
+      <a class="btn small" href="/products/new?category={{.Category.ID}}">+ Product</a>
+    </div>
+  </div>
+  <p class="small muted">Tracks: {{join .Category.Denominators ", "}}</p>
+  {{if .Products}}
+  <table class="grid compact">
+    <thead><tr><th>Product</th><th>Plans</th><th>Status</th><th>Verified</th><th></th></tr></thead>
+    <tbody>
+    {{range .Products}}
+      <tr>
+        <td><a href="/product/{{.ID}}">{{.Name}}</a> <code class="small">{{.ID}}</code></td>
+        <td>{{len .Offerings}}</td>
+        <td><span class="tag {{.Status}}">{{.Status}}</span></td>
+        <td class="small">{{.LastVerified}}</td>
+        <td class="num"><a class="btn ghost small" href="/product/{{.ID}}/edit">Edit</a></td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted small">No products yet.</p>{{end}}
+</section>
+{{end}}
+
+<h2>Requirements</h2>
+{{if .Requirements}}
+<table class="grid compact">
+  <thead><tr><th>Requirement</th><th>Category</th><th class="num">Budget</th><th></th></tr></thead>
+  <tbody>
+  {{range .Requirements}}
+    <tr>
+      <td>{{.Name}} <code class="small">{{.ID}}</code></td>
+      <td>{{.Category}}</td>
+      <td class="num">{{with .MaxMonthlyUSD}}{{money .}}{{else}}—{{end}}</td>
+      <td class="num"><a class="btn ghost small" href="/calc?req={{.ID}}">Price it</a> <a class="btn ghost small" href="/requirement/{{.ID}}/edit">Edit</a></td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p class="muted">None yet.</p>{{end}}
+
+<h2>Denominators</h2>
+<table class="grid compact">
+  <thead><tr><th>Key</th><th>Unit</th><th>Aggregation</th><th>Description</th><th>Used by</th><th></th></tr></thead>
+  <tbody>
+  {{range .Denoms}}
+    <tr>
+      <td><code>{{.Key}}</code></td>
+      <td>{{.Unit}}</td>
+      <td class="small">{{.Aggregation}}</td>
+      <td class="small muted">{{.Description}}</td>
+      <td class="small">{{if .UsedBy}}{{join .UsedBy ", "}}{{else}}<span class="muted">unused</span>{{end}}</td>
+      <td class="num"><a class="btn ghost small" href="/denominator/{{.Key}}/edit">Edit</a></td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}

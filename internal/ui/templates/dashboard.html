@@ -1,0 +1,64 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>Overview</h1>
+    <p class="muted">
+      {{with .LastSync}}Last sync {{.At}} · source <code>{{.SourceHash}}</code> · {{.Products}} products, {{.Offerings}} offerings{{else}}Not synced yet.{{end}}
+    </p>
+  </div>
+  <form class="write-only" method="post" action="/sync"><button class="btn">Sync from CUE</button></form>
+</div>
+
+{{if .SyncError}}<pre class="alert err">{{.SyncError}}</pre>{{end}}
+{{if .Synced}}<p class="alert ok">Catalog synced.</p>{{end}}
+
+<h2>Categories</h2>
+<table class="grid">
+  <thead><tr><th>Category</th><th class="num">Products</th><th class="num">Plans</th><th>Research coverage</th><th class="num">Requirements</th><th></th></tr></thead>
+  <tbody>
+  {{range .Stats}}
+    <tr>
+      <td><a href="/category/{{.Category.ID}}"><strong>{{.Category.Name}}</strong></a><div class="muted small">{{.Category.Description}}</div></td>
+      <td class="num">{{.Products}}</td>
+      <td class="num">{{.Offerings}}</td>
+      <td>
+        {{if .Cells}}
+          <div class="bar"><span style="width: {{pctw .Coverage}}%"></span></div>
+          <span class="small muted">{{pct .Coverage}} known · {{.Unknown}} of {{.Cells}} cells unknown</span>
+        {{else}}<span class="small muted">no products yet: <a class="write-only" href="/products/new?category={{.Category.ID}}">add one</a></span>{{end}}
+      </td>
+      <td class="num">{{.Requirements}}</td>
+      <td><a class="btn ghost" href="/calc?category={{.Category.ID}}">Calculate</a></td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+
+<h2>Requirements</h2>
+{{if .Requirements}}
+<table class="grid">
+  <thead><tr><th>Requirement</th><th>Category</th><th class="num">Budget</th><th></th></tr></thead>
+  <tbody>
+  {{range .Requirements}}
+    <tr>
+      <td><strong>{{.Name}}</strong> <code class="small">{{.ID}}</code>{{with .Description}}<div class="muted small">{{.}}</div>{{end}}</td>
+      <td>{{.Category}}</td>
+      <td class="num">{{with .MaxMonthlyUSD}}{{money .}}{{else}}—{{end}}</td>
+      <td class="num"><a class="btn ghost" href="/calc?req={{.ID}}">Price it</a> <a class="btn ghost write-only" href="/requirement/{{.ID}}/edit">Edit</a></td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p class="muted">None yet. Add one under <code>requirements/</code>, or use the calculator and copy its CUE snippet.</p>{{end}}
+
+<h2>Catalog health <span class="muted small">({{len .Issues}})</span></h2>
+{{if .Issues}}
+<table class="grid compact">
+  <tbody>
+  {{range .Issues}}
+    <tr><td><span class="tag {{.Level}}">{{.Level}}</span></td><td><code>{{.Path}}</code></td><td>{{.Msg}}</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p class="muted">No issues.</p>{{end}}
+{{end}}

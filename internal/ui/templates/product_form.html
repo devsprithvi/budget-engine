@@ -1,0 +1,115 @@
+{{define "content"}}
+{{if .Pick}}
+<h1>New product</h1>
+<p class="muted">Which category does it belong to? The category decides which denominators every plan must price.</p>
+<ul class="plain">{{range .Categories}}<li><a href="/products/new?category={{.ID}}">{{.Name}}</a> <span class="muted small">({{len .Denominators}} denominators)</span></li>{{end}}</ul>
+{{else}}
+{{$f := .F}}
+<div class="page-head">
+  <div>
+    <p class="crumb"><a href="/manage">Manage</a> / <a href="/category/{{.Category.ID}}">{{.Category.Name}}</a> /</p>
+    <h1>{{if $f.IsNew}}New product{{else}}Edit {{$f.Name}}{{end}}</h1>
+    <p class="muted">Every plan must state how it handles all {{len .Category.Denominators}} denominators of <strong>{{.Category.Name}}</strong>. Pick <em>unknown</em> for anything you haven't researched yet.</p>
+  </div>
+</div>
+
+{{template "errors" .Errors}}
+
+<form method="post" class="editor">
+  <input type="hidden" name="category" value="{{$f.Category}}">
+
+  <section class="card">
+    <h2>Product</h2>
+    <div class="form-grid">
+      <label><span>Id</span>
+        {{if $f.IsNew}}<input name="id" value="{{$f.ID}}" required pattern="[a-z0-9][a-z0-9_\-]*" placeholder="upstash-redis">
+        {{else}}<input value="{{$f.ID}}" disabled><small class="muted">can't be changed</small>{{end}}</label>
+      <label><span>Name</span><input name="name" value="{{$f.Name}}" required placeholder="Upstash Redis"></label>
+      <label><span>Vendor</span><input name="vendor" value="{{$f.Vendor}}" placeholder="defaults to name"></label>
+      <label><span>Hosting</span><select name="hosting">{{range opts "managed|cloud_provider|self_hosted|open_source"}}<option {{if eq . $f.Hosting}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+      <label class="wide"><span>Pricing page URL</span><input name="pricing_url" value="{{$f.URL}}" placeholder="https://…"></label>
+      <label><span>Last verified</span><input type="date" name="last_verified" value="{{$f.LastVerified}}" required></label>
+      <label><span>Status</span><select name="status">{{range opts "draft|verified|stale"}}<option {{if eq . $f.Status}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+      <label class="full"><span>Notes</span><textarea name="notes" rows="2">{{$f.Notes}}</textarea></label>
+    </div>
+  </section>
+
+  <div id="offerings" data-next="{{$f.NextOffering}}">
+    {{range $f.Offerings}}{{template "offering" .}}{{end}}
+  </div>
+  <button type="button" class="btn ghost" data-add="offering">+ Add plan</button>
+
+  <section class="card">
+    <h2>Dependencies <span class="muted small">other things this product needs to run; an estimate is added to every quote</span></h2>
+    <div id="deps" data-next="{{$f.NextDep}}">
+      {{range $f.Deps}}{{template "dep" .}}{{end}}
+    </div>
+    <button type="button" class="btn ghost small" data-add="dep">+ Add dependency</button>
+  </section>
+
+  <div class="form-actions">
+    <button class="btn">{{if $f.IsNew}}Create product{{else}}Save changes{{end}}</button>
+    <a class="btn ghost" href="{{if $f.IsNew}}/category/{{$f.Category}}{{else}}/product/{{$f.ID}}{{end}}">Cancel</a>
+  </div>
+</form>
+
+<template id="tpl-offering">{{template "offering" $f.BlankOffering}}</template>
+<template id="tpl-dep">{{template "dep" $f.BlankDep}}</template>
+{{end}}
+{{end}}
+
+{{define "offering"}}
+<section class="card offering">
+  <div class="card-head">
+    <h2>Plan</h2>
+    <button type="button" class="btn ghost small danger" data-remove=".offering">Remove plan</button>
+  </div>
+  <div class="form-grid">
+    <label><span>Plan id</span><input name="o{{.Key}}.id" value="{{.ID}}" required pattern="[a-z0-9][a-z0-9_\-]*" placeholder="payg"></label>
+    <label><span>Plan name</span><input name="o{{.Key}}.name" value="{{.Name}}" placeholder="Pay-As-You-Go"></label>
+    <label><span>Base price / month (USD)</span><input name="o{{.Key}}.base" value="{{.Base}}" inputmode="decimal" placeholder="0"></label>
+    <label><span>Minimum spend / month</span><input name="o{{.Key}}.min" value="{{.Min}}" inputmode="decimal" placeholder="none"></label>
+    <label><span>Billing</span><select name="o{{.Key}}.billing">{{$b := .Billing}}{{range opts "monthly|annual|usage"}}<option {{if eq . $b}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+    <label class="wide"><span>Features <small class="muted">comma separated</small></span><input name="o{{.Key}}.features" value="{{.Features}}" placeholder="SSO, audit log"></label>
+    <label class="full"><span>Notes</span><input name="o{{.Key}}.notes" value="{{.Notes}}"></label>
+  </div>
+  <table class="grid compact price-table">
+    <thead><tr><th>Denominator</th><th>How it's priced</th><th>Terms</th><th>Note</th></tr></thead>
+    <tbody>{{range .Prices}}{{template "priceRow" .}}{{end}}</tbody>
+  </table>
+</section>
+{{end}}
+
+{{define "priceRow"}}
+<tr class="price-row" data-mode="{{.P.Mode}}">
+  <td><strong>{{.Denom.Key}}</strong><div class="small muted">{{.Denom.Unit}} · {{.Denom.Aggregation}}</div></td>
+  <td><select name="{{.Prefix}}.mode" class="mode-select">{{$m := .P.Mode}}{{range modes}}<option value="{{.Value}}" {{if eq .Value $m}}selected{{end}}>{{.Label}}</option>{{end}}</select></td>
+  <td class="terms">
+    <span class="f f-rate">$ <input name="{{.Prefix}}.rate" value="{{.P.Rate}}" inputmode="decimal" placeholder="0.25" class="n"></span>
+    <span class="f f-per">per <input name="{{.Prefix}}.per" value="{{.P.Per}}" placeholder="1" class="n"> {{.Denom.Unit}}</span>
+    <span class="f f-free">first <input name="{{.Prefix}}.free" value="{{.P.Free}}" placeholder="0" class="n"> free</span>
+    <span class="f f-limit"><span class="lbl-cap">up to</span><span class="lbl-max">hard max</span> <input name="{{.Prefix}}.limit" value="{{.P.Limit}}" class="n" placeholder="none"> {{.Denom.Unit}}</span>
+    <span class="f f-exceed">then <select name="{{.Prefix}}.on_exceed">{{$e := .P.OnExceed}}{{range opts "blocked|throttled|upgrade"}}<option {{if eq . $e}}selected{{end}}>{{.}}</option>{{end}}</select></span>
+    <div class="f f-tiers" data-prefix="{{.Prefix}}" data-next="{{len .P.Tiers}}">
+      {{$p := .Prefix}}
+      {{range $i, $t := .P.Tiers}}
+      <div class="tier">up to <input name="{{$p}}.t{{$i}}.up_to" value="{{$t.UpTo}}" class="n" placeholder="∞ last tier"> → $ <input name="{{$p}}.t{{$i}}.rate" value="{{$t.Rate}}" class="n" placeholder="rate"> <button type="button" class="x" data-remove=".tier" title="remove tier">✕</button></div>
+      {{end}}
+      <button type="button" class="btn ghost small" data-add-tier>+ tier</button>
+      <div class="small muted">Tier bounds count billable units (after the free amount), in "per" units' rates. Leave "up to" empty on the last tier.</div>
+    </div>
+    <span class="f f-none muted small">nothing to fill in</span>
+  </td>
+  <td><input name="{{.Prefix}}.note" value="{{.P.Note}}" placeholder="optional"></td>
+</tr>
+{{end}}
+
+{{define "dep"}}
+<div class="dep form-grid">
+  <label><span>Product</span><input name="dep{{.Key}}.product" value="{{.Product}}" placeholder="product id or name"></label>
+  <label><span>Plan <small class="muted">optional</small></span><input name="dep{{.Key}}.offering" value="{{.Offering}}"></label>
+  <label class="wide"><span>Why it's needed</span><input name="dep{{.Key}}.reason" value="{{.Reason}}" placeholder="Needs a VM + Postgres"></label>
+  <label><span>Estimate / month</span><input name="dep{{.Key}}.est" value="{{.Est}}" inputmode="decimal" placeholder="not costed"></label>
+  <button type="button" class="x" data-remove=".dep" title="remove dependency">✕</button>
+</div>
+{{end}}

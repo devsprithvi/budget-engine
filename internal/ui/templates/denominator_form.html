@@ -1,0 +1,36 @@
+{{define "content"}}
+{{$f := .F}}
+<div class="page-head">
+  <div>
+    <p class="crumb"><a href="/manage">Manage</a> /</p>
+    <h1>{{if $f.IsNew}}New denominator{{else}}Edit {{$f.Key}}{{end}}</h1>
+    <p class="muted">A denominator is a unit that something can be charged or capped on. Define it once here, then any category can use it.</p>
+  </div>
+</div>
+
+{{template "errors" .Errors}}
+
+<form method="post" class="editor">
+  <section class="card">
+    <div class="form-grid">
+      <label><span>Key</span>
+        {{if $f.IsNew}}<input name="key" value="{{$f.Key}}" required pattern="[a-z][a-z0-9_]*" placeholder="emails_sent">
+        {{else}}<input value="{{$f.Key}}" disabled>{{end}}</label>
+      <label><span>Unit</span><input name="unit" value="{{$f.Unit}}" required placeholder="emails"></label>
+      <label><span>Aggregation</span><select name="aggregation">{{range opts "monthly_total|peak|average"}}<option {{if eq . $f.Aggregation}}selected{{end}}>{{.}}</option>{{end}}</select>
+        <small class="muted">monthly_total: summed over the month · peak: highest level at any moment · average: level held on average</small></label>
+      <label class="full"><span>Description</span><input name="description" value="{{$f.Description}}" placeholder="Emails delivered per month"></label>
+    </div>
+    {{if $f.UsedBy}}<p class="small muted">Used by: {{join $f.UsedBy ", "}}</p>{{end}}
+  </section>
+  <div class="form-actions">
+    <button class="btn">{{if $f.IsNew}}Create denominator{{else}}Save changes{{end}}</button>
+    <a class="btn ghost" href="/manage">Cancel</a>
+  </div>
+</form>
+{{if not $f.IsNew}}
+<form method="post" action="/denominator/{{$f.Key}}/delete" onsubmit="return confirm('Delete denominator {{$f.Key}}?')">
+  <button class="btn ghost danger">Delete denominator</button> <span class="small muted">only possible once no category uses it</span>
+</form>
+{{end}}
+{{end}}

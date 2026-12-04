@@ -1,0 +1,78 @@
+{{define "content"}}
+{{$p := .Product}}
+<div class="page-head">
+  <div>
+    <p class="crumb"><a href="/">Overview</a> / <a href="/category/{{.Category.ID}}">{{.Category.Name}}</a> /</p>
+    <h1>{{$p.Name}}</h1>
+    <p class="muted">{{$p.Vendor}} · {{$p.Hosting}} · <span class="tag {{$p.Status}}">{{$p.Status}}</span> · verified {{$p.LastVerified}} · <a href="{{$p.PricingURL}}" rel="noreferrer" target="_blank">pricing page ↗</a></p>
+    {{with $p.Notes}}<p>{{.}}</p>{{end}}
+  </div>
+  <div class="actions">
+    <form class="write-only" method="post" action="/product/{{$p.ID}}/delete" onsubmit="return confirm('Delete {{$p.Name}}? This removes it from its .cue file. Its price history stays in the database.')">
+      <button class="btn ghost danger">Delete</button>
+    </form>
+    <a class="btn write-only" href="/product/{{$p.ID}}/edit">Edit product</a>
+  </div>
+</div>
+
+{{$denoms := .Denoms}}
+{{range $p.SortedOfferings}}
+<section class="card">
+  <div class="card-head">
+    <h2>{{.Name}} <code class="small">{{.ID}}</code></h2>
+    <div class="price-big">{{money .BaseMonthlyUSD}}<span class="muted small"> / mo base · {{.Billing}}</span></div>
+  </div>
+  {{with .MinMonthlyUSD}}<p class="small muted">Minimum spend {{money .}} / mo</p>{{end}}
+  {{with .Notes}}<p>{{.}}</p>{{end}}
+  {{with .Features}}<p class="small">{{range .}}<span class="tag">{{.}}</span> {{end}}</p>{{end}}
+  <table class="grid compact">
+    <thead><tr><th>Denominator</th><th>Mode</th><th>Terms</th><th>Note</th></tr></thead>
+    <tbody>
+    {{$o := .}}
+    {{range $denoms}}
+      {{$pr := index $o.Denominators .Key}}
+      <tr>
+        <td><strong>{{.Key}}</strong> <span class="muted small">{{.Unit}} · {{.Aggregation}}</span></td>
+        <td><span class="cell m-{{if $pr.Mode}}{{$pr.Mode}}{{else}}unknown{{end}}">{{if $pr.Mode}}{{$pr.Mode}}{{else}}missing{{end}}</span></td>
+        <td>{{price $pr .Unit}}</td>
+        <td class="small muted">{{$pr.Note}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+
+{{if $p.Dependencies}}
+<h2>Dependencies</h2>
+<table class="grid compact">
+  <thead><tr><th>Needs</th><th>Why</th><th class="num">Est. / mo</th></tr></thead>
+  <tbody>
+  {{range $p.Dependencies}}
+    <tr>
+      <td>{{if (index $.Products .Product).ID}}<a href="/product/{{.Product}}">{{.Product}}</a>{{else}}{{.Product}}{{end}}{{with .Offering}} · {{.}}{{end}}</td>
+      <td>{{.Reason}}</td>
+      <td class="num">{{with .EstMonthlyUSD}}{{money .}}{{else}}<span class="tag warn">not costed</span>{{end}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}
+
+<h2>Price history</h2>
+{{if .History}}
+<table class="grid compact">
+  <thead><tr><th>First seen</th><th>Plan</th><th>Verified</th><th>Change</th></tr></thead>
+  <tbody>
+  {{range .History}}
+    <tr>
+      <td class="small">{{.FirstSeen}}</td>
+      <td>{{.OfferingID}}</td>
+      <td class="small">{{.LastVerified}}</td>
+      <td class="small">{{range .Changes}}<div>{{.}}</div>{{end}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p class="muted">No history yet.</p>{{end}}
+{{end}}

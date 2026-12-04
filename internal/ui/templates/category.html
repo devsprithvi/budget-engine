@@ -1,0 +1,59 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <p class="crumb"><a href="/">Overview</a> /</p>
+    <h1>{{.Category.Name}}</h1>
+    <p class="muted">{{.Category.Description}}</p>
+  </div>
+  <div class="actions">
+    <a class="btn ghost write-only" href="/category/{{.Category.ID}}/edit">Edit category</a>
+    <a class="btn ghost" href="/category/{{.Category.ID}}/export.csv">Export CSV</a>
+    <a class="btn ghost" href="/calc?category={{.Category.ID}}">Calculate</a>
+    <a class="btn write-only" href="/products/new?category={{.Category.ID}}">+ Add product</a>
+  </div>
+</div>
+
+<h2>Every plan × every denominator</h2>
+{{if .Rows}}
+<div class="scroll">
+<table class="grid matrix">
+  <thead>
+    <tr>
+      <th>Product / plan</th>
+      <th class="num">Base / mo</th>
+      {{range .Denoms}}<th title="{{.Description}}">{{.Key}}<div class="small muted">{{.Unit}} · {{.Aggregation}}</div></th>{{end}}
+    </tr>
+  </thead>
+  <tbody>
+  {{$denoms := .Denoms}}
+  {{range .Rows}}
+    <tr>
+      <td>
+        <a href="/product/{{.Product.ID}}"><strong>{{.Product.Name}}</strong></a> · {{.Offering.Name}}
+        <div class="small muted">{{.Product.Hosting}} · <span class="tag {{.Product.Status}}">{{.Product.Status}}</span> {{.Product.LastVerified}}</div>
+      </td>
+      <td class="num">{{money .Offering.BaseMonthlyUSD}}{{with .Offering.MinMonthlyUSD}}<div class="small muted">min {{money .}}</div>{{end}}</td>
+      {{range $i, $p := .Cells}}
+        <td><span class="cell m-{{$p.Mode}}" title="{{$p.Note}}">{{price $p (index $denoms $i).Unit}}</span></td>
+      {{end}}
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+<p class="legend small">
+  <span class="cell m-metered">metered</span> pay per unit
+  <span class="cell m-cap">cap</span> included up to a limit
+  <span class="cell m-unlimited">unlimited</span> included, no limit
+  <span class="cell m-unsupported">unsupported</span> can't do it
+  <span class="cell m-unknown">unknown</span> research gap
+</p>
+{{else}}
+<p class="muted">No products in this category yet. <a class="write-only" href="/products/new?category={{.Category.ID}}">Add the first one</a>. Every denominator starts out as <em>unknown</em>.</p>
+{{end}}
+
+{{if .Requirements}}
+<h2>Requirements in this category</h2>
+<ul class="plain">{{range .Requirements}}<li><a href="/calc?req={{.ID}}">{{.Name}}</a> <code class="small">{{.ID}}</code></li>{{end}}</ul>
+{{end}}
+{{end}}
