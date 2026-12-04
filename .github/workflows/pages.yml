@@ -23,9 +23,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -40,26 +40,26 @@ jobs:
       # 7 days) history restarts from the current prices. Git history of
       # catalog/ always keeps the full record.
       - name: Restore price history
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: budget.db
           key: budget-db-${{ github.run_id }}
           restore-keys: budget-db-
 
       - id: pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       # base_path is "/<repo>" for a project page, "" for a user page or custom domain.
       - name: Export static site
         run: go run ./cmd/budget export -out dist -base "${{ steps.pages.outputs.base_path }}/"
 
       - name: Save price history
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: budget.db
           key: budget-db-${{ github.run_id }}
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
@@ -71,4 +71,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
